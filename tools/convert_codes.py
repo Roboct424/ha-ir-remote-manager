@@ -56,6 +56,40 @@ def main() -> None:
             ok += 1
         print(f"{ctype}: converted={ok} skipped={skip}")
 
+    # Centek — ребрендинг AUX FREEDOM AUX-09FH (код SmartIR 1961): отдельная запись в каталоге
+    aux = os.path.join(DST, "climate", "1961.json")
+    if os.path.isfile(aux):
+        centek = json.load(open(aux, encoding="utf-8"))
+        centek["manufacturer"] = "Centek"
+        centek["supportedModels"] = ["AUX FREEDOM AUX-09FH"]
+        with open(os.path.join(DST, "climate", "1961_centek.json"), "w", encoding="utf-8") as fh:
+            json.dump(centek, fh, ensure_ascii=False)
+        print("centek: climate/1961_centek.json")
+
+    # лёгкий индекс каталога (id/производитель/модели) для мастера добавления
+    cat = {t: [] for t in TYPES}
+    for ctype in TYPES:
+        d = os.path.join(DST, ctype)
+        if not os.path.isdir(d):
+            continue
+        for fn in sorted(os.listdir(d)):
+            if not fn.endswith(".json") or fn == "index.json":
+                continue
+            try:
+                data = json.load(open(os.path.join(d, fn), encoding="utf-8"))
+            except Exception:
+                continue
+            cat[ctype].append(
+                {
+                    "id": fn[:-5],
+                    "manufacturer": data.get("manufacturer", ""),
+                    "models": data.get("supportedModels", []),
+                }
+            )
+    with open(os.path.join(DST, "index.json"), "w", encoding="utf-8") as fh:
+        json.dump(cat, fh, ensure_ascii=False)
+    print("index: index.json", {t: len(v) for t, v in cat.items()})
+
 
 if __name__ == "__main__":
     main()

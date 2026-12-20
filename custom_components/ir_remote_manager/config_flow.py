@@ -5,7 +5,12 @@ from typing import Any
 
 import probatio
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
+from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
@@ -14,6 +19,7 @@ from homeassistant.helpers.selector import (
 )
 
 from . import DOMAIN, blaster_area_id, find_blasters, load_catalog, load_code
+from .helpers import blaster_sensors
 
 TYPE_TITLES = {
     "climate": "Кондиционер (термостат)",
@@ -30,6 +36,60 @@ def _dropdown(options: list[SelectOptionDict]) -> SelectSelector:
     )
 
 
+def _sensor_choices(hass, state, device_class: str, auto_entity: str | None) -> list[SelectOptionDict]:
+    """Варианты выбора датчика: «Авто» + все сенсоры нужного класса."""
+    if auto_entity:
+        auto_label = f"Авто — датчик бластера ({auto_entity})"
+    else:
+        auto_label = "Авто — у бластера нет такого датчика"
+    out = [SelectOptionDict(value="", label=auto_label)]
+    for st in hass.states.async_all("sensor"):
+        if st.attributes.get("device_class") != device_class:
+            continue
+        name = st.attributes.get("friendly_name") or st.entity_id
+        out.append(
+            SelectOptionDict(value=st.entity_id, label=f"{name} ({st.entity_id})")
+        )
+    if state and state not in [o["value"] for o in out]:
+        out.append(SelectOptionDict(value=state, label=f"{state} (не найден)"))
+    return out
+
+
+class IROptionsFlow(OptionsFlowWithReload):
+    """Настройки записи: датчики температуры/влажности для кондиционера."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        entry = self.config_entry
+        if entry.data.get("code_type", "climate") != "climate":
+            return self.async_abort(reason="not_climate")
+        if user_input is not None:
+            data: dict[str, Any] = {}
+            if user_input.get("temperature_sensor"):
+                data["temperature_sensor"] = user_input["temperature_sensor"]
+            if user_input.get("humidity_sensor"):
+                data["humidity_sensor"] = user_input["humidity_sensor"]
+            return self.async_create_entry(data=data)
+
+        blaster = entry.data.get("blaster", "")
+        auto_temp, auto_hum = blaster_sensors(self.hass, blaster)
+        opts = entry.options or {}
+        cur_temp = opts.get("temperature_sensor") or ""
+        cur_hum = opts.get("humidity_sensor") or ""
+        schema = probatio.Schema(
+            {
+                probatio.Optional("temperature_sensor", default=cur_temp): _dropdown(
+                    _sensor_choices(self.hass, cur_temp, "temperature", auto_temp)
+                ),
+                probatio.Optional("humidity_sensor", default=cur_hum): _dropdown(
+                    _sensor_choices(self.hass, cur_hum, "humidity", auto_hum)
+                ),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)
+
+
 class IRRemoteManagerConfigFlow(ConfigFlow, domain=DOMAIN):
     """Мастер добавления виртуального ИК-устройства."""
 
@@ -37,6 +97,11 @@ class IRRemoteManagerConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         self._code_type: str | None = None
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry) -> IROptionsFlow:
+        return IROptionsFlow()
 
     async def _catalog(self) -> dict:
         """Каталог кодов: читается с диска один раз за запуск HA."""

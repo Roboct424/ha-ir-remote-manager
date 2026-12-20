@@ -10,11 +10,13 @@ from homeassistant.components.climate import (
     HVACMode,
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
+from homeassistant.core import callback
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
 from . import DOMAIN, device_info, entry_area_id, load_code
-from .helpers import assign_area, send_ir
+from .helpers import assign_area, blaster_sensors, send_ir
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -69,10 +71,49 @@ class IRClimate(ClimateEntity, RestoreEntity):
         self._attr_hvac_mode = HVACMode.OFF
         self._attr_target_temperature = 24.0
         self._attr_fan_mode = fans[0] if fans else None
+        self._blaster = data.get("blaster", "")
+        # Датчики из настроек записи («Настроить»); пусто = авто по бластеру
+        options = dict(entry.options or {})
+        self._temp_sensor = options.get("temperature_sensor") or None
+        self._hum_sensor = options.get("humidity_sensor") or None
+
+    def _sensor_value(self, entity_id: str | None):
+        if not entity_id:
+            return None
+        st = self.hass.states.get(entity_id)
+        if st is None:
+            return None
+        try:
+            return float(st.state)
+        except (TypeError, ValueError):
+            return None
+
+    @property
+    def current_temperature(self):
+        return self._sensor_value(self._temp_sensor)
+
+    @property
+    def current_humidity(self):
+        return self._sensor_value(self._hum_sensor)
+
+    @callback
+    def _on_sensor_change(self, event) -> None:
+        self.async_write_ha_state()
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         assign_area(self.hass, self.entity_id, entry_area_id(self.hass, self._entry))
+        if self._blaster and not (self._temp_sensor and self._hum_sensor):
+            auto_temp, auto_hum = blaster_sensors(self.hass, self._blaster)
+            if not self._temp_sensor:
+                self._temp_sensor = auto_temp
+            if not self._hum_sensor:
+                self._hum_sensor = auto_hum
+        tracked = [x for x in (self._temp_sensor, self._hum_sensor) if x]
+        if tracked:
+            self.async_on_remove(
+                async_track_state_change_event(self.hass, tracked, self._on_sensor_change)
+            )
         last = await self.async_get_last_state()
         if last is None:
             return

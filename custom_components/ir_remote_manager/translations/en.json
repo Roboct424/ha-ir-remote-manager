@@ -10,7 +10,7 @@
       },
       "device": {
         "title": "IR Remote Manager — device",
-        "description": "Blaster: choose an IR remote (name — area — id). Model — from the code catalog. The device area is taken from the blaster area automatically. For Centek choose AUX (code 1961).",
+        "description": "Blaster: choose an IR remote (name — area — id). Model — from the code catalog. The device area is taken from the blaster area automatically.",
         "data": {
           "blaster": "IR blaster",
           "code_id": "Device model",
@@ -24,6 +24,21 @@
     },
     "error": {
       "not_found": "Code not found"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "IR Remote Manager — sensors",
+        "description": "Sensors for the air conditioner current temperature and humidity. “Auto” uses the IR blaster's own sensors (if present).",
+        "data": {
+          "temperature_sensor": "Temperature sensor",
+          "humidity_sensor": "Humidity sensor"
+        }
+      }
+    },
+    "abort": {
+      "not_climate": "Sensor settings are available for air conditioners only"
     }
   }
 }
