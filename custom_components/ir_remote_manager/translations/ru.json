@@ -1,0 +1,22 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "IR Remote Manager — кондиционер",
+        "description": "Выберите ИК-бластер, модель кондиционера из каталога и задайте название.",
+        "data": {
+          "blaster": "ИК-бластер",
+          "code_id": "Модель кондиционера",
+          "name": "Название (необязательно)"
+        }
+      }
+    },
+    "abort": {
+      "no_blasters": "Не найдено ни одного ИК-бластера ZG-IR01 (Zigbee2MQTT)",
+      "no_codes": "Каталог кодов пуст (/config/ir_codes/climate)"
+    },
+    "error": {
+      "not_found": "Код не найден"
+    }
+  }
+}

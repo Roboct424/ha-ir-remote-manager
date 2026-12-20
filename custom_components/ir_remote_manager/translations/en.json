@@ -1,0 +1,22 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "IR Remote Manager — air conditioner",
+        "description": "Choose an IR blaster, an air conditioner model from the catalog and set a name.",
+        "data": {
+          "blaster": "IR blaster",
+          "code_id": "Air conditioner model",
+          "name": "Name (optional)"
+        }
+      }
+    },
+    "abort": {
+      "no_blasters": "No ZG-IR01 IR blasters found (Zigbee2MQTT)",
+      "no_codes": "Code catalog is empty (/config/ir_codes/climate)"
+    },
+    "error": {
+      "not_found": "Code not found"
+    }
+  }
+}

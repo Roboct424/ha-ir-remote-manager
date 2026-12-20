@@ -10,6 +10,7 @@ from homeassistant.components.climate import (
     HVACMode,
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import DOMAIN, load_code
 
@@ -26,31 +27,27 @@ MODE_TO_HA = {
 HA_TO_MODE = {v: k for k, v in MODE_TO_HA.items()}
 
 
-async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    d = hass.data[DOMAIN]
-    d["add_climate"] = async_add_entities
-    ents = []
-    for dev in d["devices"]:
-        if dev.get("type") != "climate":
-            continue
-        code = await hass.async_add_executor_job(
-            load_code, hass, dev.get("code_type", "climate"), dev["code_id"]
-        )
-        if code:
-            ents.append(IRClimate(hass, dev, code))
-    async_add_entities(ents)
+async def async_setup_entry(hass, entry, async_add_entities):
+    code = await hass.async_add_executor_job(
+        load_code, hass, entry.data.get("code_type", "climate"), entry.data["code_id"]
+    )
+    if code is None:
+        _LOGGER.error("IR: код %s не найден", entry.data.get("code_id"))
+        return
+    async_add_entities([IRClimate(hass, entry, code)])
 
 
-class IRClimate(ClimateEntity):
+class IRClimate(ClimateEntity, RestoreEntity):
     _attr_should_poll = False
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
-    def __init__(self, hass, dev, code):
+    def __init__(self, hass, entry, code):
         self.hass = hass
-        self._dev = dev
+        self._entry = entry
         self._code = code
-        self._attr_name = dev.get("name")
-        self._attr_unique_id = f"ir_remote_manager_{dev['id']}"
+        data = entry.data
+        self._attr_name = data.get("name") or entry.title
+        self._attr_unique_id = f"ir_remote_manager_{entry.entry_id}"
         modes = [MODE_TO_HA[m] for m in (code.get("operationModes") or []) if m in MODE_TO_HA]
         self._attr_hvac_modes = [HVACMode.OFF] + modes
         fans = list(code.get("fanModes") or [])
@@ -62,14 +59,29 @@ class IRClimate(ClimateEntity):
         self._attr_min_temp = float(code.get("minTemperature", 16))
         self._attr_max_temp = float(code.get("maxTemperature", 32))
         self._attr_target_temperature_step = float(code.get("precision", 0.5))
-        st = dev.get("state") or {}
-        hv = st.get("hvac_mode", "off")
+        self._attr_hvac_mode = HVACMode.OFF
+        self._attr_target_temperature = 24.0
+        self._attr_fan_mode = fans[0] if fans else None
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if last is None:
+            return
         try:
-            self._attr_hvac_mode = HVACMode(hv)
+            if last.state in [m.value for m in self._attr_hvac_modes]:
+                self._attr_hvac_mode = HVACMode(last.state)
         except ValueError:
-            self._attr_hvac_mode = HVACMode.OFF
-        self._attr_target_temperature = float(st.get("target_temperature", 24.0))
-        self._attr_fan_mode = st.get("fan_mode") if st.get("fan_mode") in fans else (fans[0] if fans else None)
+            pass
+        t = last.attributes.get("temperature")
+        if t is not None:
+            try:
+                self._attr_target_temperature = float(t)
+            except (TypeError, ValueError):
+                pass
+        fm = last.attributes.get("fan_mode")
+        if fm in (self._attr_fan_modes or []):
+            self._attr_fan_mode = fm
 
     # ---- helpers ----
     def _lookup(self, mode_key, fan, temp):
@@ -101,20 +113,13 @@ class IRClimate(ClimateEntity):
 
     def _send_payload(self, payload):
         if not payload:
-            _LOGGER.warning("IR: нет команды для %s %s %s", self._attr_hvac_mode, self._attr_fan_mode, self._attr_target_temperature)
+            _LOGGER.warning(
+                "IR: нет команды для %s %s %s",
+                self._attr_hvac_mode, self._attr_fan_mode, self._attr_target_temperature,
+            )
             return
-        topic = f"zigbee2mqtt/{self._dev['blaster']}/set"
+        topic = f"zigbee2mqtt/{self._entry.data['blaster']}/set"
         self.hass.async_create_task(mqtt.async_publish(self.hass, topic, payload))
-
-    def _remember(self):
-        self._dev["state"] = {
-            "hvac_mode": self._attr_hvac_mode.value if self._attr_hvac_mode else "off",
-            "target_temperature": self._attr_target_temperature,
-            "fan_mode": self._attr_fan_mode,
-        }
-        from . import _save
-
-        self.hass.async_create_task(_save(self.hass))
 
     # ---- commands ----
     async def async_set_hvac_mode(self, hvac_mode):
@@ -122,10 +127,8 @@ class IRClimate(ClimateEntity):
             self._send_payload(self._lookup("off", None, None))
         else:
             mode_key = HA_TO_MODE.get(hvac_mode)
-            payload = self._lookup(mode_key, self._attr_fan_mode, self._attr_target_temperature)
-            self._send_payload(payload)
+            self._send_payload(self._lookup(mode_key, self._attr_fan_mode, self._attr_target_temperature))
         self._attr_hvac_mode = hvac_mode
-        self._remember()
         self.async_write_ha_state()
 
     async def async_set_temperature(self, **kwargs):
@@ -134,7 +137,6 @@ class IRClimate(ClimateEntity):
         if self._attr_hvac_mode not in (None, HVACMode.OFF):
             mode_key = HA_TO_MODE.get(self._attr_hvac_mode)
             self._send_payload(self._lookup(mode_key, self._attr_fan_mode, self._attr_target_temperature))
-        self._remember()
         self.async_write_ha_state()
 
     async def async_set_fan_mode(self, fan_mode):
@@ -142,5 +144,4 @@ class IRClimate(ClimateEntity):
         if self._attr_hvac_mode not in (None, HVACMode.OFF):
             mode_key = HA_TO_MODE.get(self._attr_hvac_mode)
             self._send_payload(self._lookup(mode_key, fan_mode, self._attr_target_temperature))
-        self._remember()
         self.async_write_ha_state()
