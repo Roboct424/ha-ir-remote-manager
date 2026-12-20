@@ -15,12 +15,13 @@ from homeassistant.components.fan import (
     FanEntityFeature,
 )
 from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.util import slugify
 from homeassistant.util.percentage import (
     ordered_list_item_to_percentage,
     percentage_to_ordered_list_item,
 )
 
-from . import entry_area_id, load_code
+from . import device_info, entry_area_id, load_code
 from .helpers import assign_area, send_ir
 
 _LOGGER = logging.getLogger(__name__)
@@ -42,8 +43,11 @@ class IRFan(FanEntity, RestoreEntity):
         self.hass = hass
         self._entry = entry
         self._code = code
-        self._attr_name = entry.data.get("name") or entry.title
+        self._attr_has_entity_name = True
+        self._attr_name = None
+        self._attr_device_info = device_info(entry, code)
         self._attr_unique_id = f"ir_remote_manager_{entry.entry_id}"
+        self.entity_id = f"fan.{slugify(entry.data.get('name') or entry.title)}"
         self._speeds = list(code.get("speed") or [])
         cmds = code.get("commands") or {}
         self._has_direction = isinstance(cmds.get(DIRECTION_FORWARD), dict) and isinstance(

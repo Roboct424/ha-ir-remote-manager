@@ -11,8 +11,9 @@ from homeassistant.components.climate import (
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.util import slugify
 
-from . import DOMAIN, entry_area_id, load_code
+from . import DOMAIN, device_info, entry_area_id, load_code
 from .helpers import assign_area, send_ir
 
 _LOGGER = logging.getLogger(__name__)
@@ -49,8 +50,11 @@ class IRClimate(ClimateEntity, RestoreEntity):
         self._entry = entry
         self._code = code
         data = entry.data
-        self._attr_name = data.get("name") or entry.title
+        self._attr_has_entity_name = True
+        self._attr_name = None
+        self._attr_device_info = device_info(entry, code)
         self._attr_unique_id = f"ir_remote_manager_{entry.entry_id}"
+        self.entity_id = f"climate.{slugify(data.get('name') or entry.title)}"
         modes = [MODE_TO_HA[m] for m in (code.get("operationModes") or []) if m in MODE_TO_HA]
         self._attr_hvac_modes = [HVACMode.OFF] + modes
         fans = list(code.get("fanModes") or [])

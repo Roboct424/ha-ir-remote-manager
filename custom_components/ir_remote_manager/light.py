@@ -17,8 +17,9 @@ from homeassistant.components.light import (
     LightEntity,
 )
 from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.util import slugify
 
-from . import entry_area_id, load_code
+from . import device_info, entry_area_id, load_code
 from .helpers import assign_area, send_ir
 
 _LOGGER = logging.getLogger(__name__)
@@ -46,8 +47,11 @@ class IRLight(LightEntity, RestoreEntity):
         self.hass = hass
         self._entry = entry
         self._code = code
-        self._attr_name = entry.data.get("name") or entry.title
+        self._attr_has_entity_name = True
+        self._attr_name = None
+        self._attr_device_info = device_info(entry, code)
         self._attr_unique_id = f"ir_remote_manager_{entry.entry_id}"
+        self.entity_id = f"light.{slugify(entry.data.get('name') or entry.title)}"
         self._cmds = code.get("commands") or {}
         self._brightnesses = list(code.get("brightness") or [])
         self._colortemps = list(code.get("colorTemperature") or [])

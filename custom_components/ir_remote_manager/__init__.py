@@ -16,13 +16,27 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceInfo
 
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "ir_remote_manager"
 CODES_SUBDIR = "ir_codes"
 CODE_TYPES = ("climate", "fan", "light", "media_player")
-PLATFORMS = [Platform.CLIMATE, Platform.FAN, Platform.LIGHT, Platform.MEDIA_PLAYER]
+PLATFORMS = [
+    Platform.CLIMATE,
+    Platform.FAN,
+    Platform.LIGHT,
+    Platform.MEDIA_PLAYER,
+    Platform.BUTTON,
+]
+
+_TYPE_TITLES = {
+    "climate": "Кондиционер (термопульт)",
+    "fan": "Вентилятор",
+    "light": "Свет",
+    "media_player": "ТВ / ресивер",
+}
 
 
 def codes_dir(hass: HomeAssistant) -> str:
@@ -122,6 +136,21 @@ def blaster_area_id(hass: HomeAssistant, ieee: str) -> str | None:
         if dev is not None:
             return dev.area_id
     return None
+
+
+def device_info(entry, code=None) -> DeviceInfo:
+    """Общее устройство для основной сущности и её ИК-кнопок."""
+    data = entry.data
+    ctype = data.get("code_type", "climate")
+    mfr = (code or {}).get("manufacturer") or "IR Remote Manager"
+    models = (code or {}).get("supportedModels") or []
+    model = models[0] if models else f"ИК-устройство ({_TYPE_TITLES.get(ctype, ctype)})"
+    return DeviceInfo(
+        identifiers={(DOMAIN, entry.entry_id)},
+        name=data.get("name") or entry.title,
+        manufacturer=mfr,
+        model=model,
+    )
 
 
 def entry_area_id(hass: HomeAssistant, entry) -> str | None:
