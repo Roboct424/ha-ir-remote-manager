@@ -18,7 +18,15 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from . import DOMAIN, SENSOR_OFF, blaster_area_id, find_blasters, load_catalog, load_code
+from . import (
+    DOMAIN,
+    SENSOR_OFF,
+    blaster_area_id,
+    find_blasters,
+    load_catalog,
+    load_code,
+    register_services,
+)
 from .helpers import blaster_sensors
 
 TYPE_TITLES = {
@@ -120,6 +128,7 @@ class IRRemoteManagerConfigFlow(ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Шаг 1: тип устройства."""
+        register_services(self.hass)
         if user_input is not None:
             self._code_type = user_input["code_type"]
             return await self.async_step_device()

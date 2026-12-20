@@ -1,7 +1,9 @@
 ﻿"""IR Remote Manager — виртуальные ИК-устройства поверх Zigbee IR-бластеров (ZG-IR01).
 
-Каталог кодов: /config/ir_codes/<type>/<id>.json (формат Centek:
+Каталог кодов: /config/ir_codes/<type>/<id>.json (формат Z2M/Tuya:
 команды — строки '{"ir_code_to_send": "<base64>"}').
+При первом запуске на чистой системе каталог автоматически распаковывается
+из встроенного архива ir_codes_bundle.tar.gz.
 Устройства создаются через config flow (Настройки → Устройства и службы → Добавить интеграцию).
 """
 from __future__ import annotations
@@ -9,13 +11,20 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
+import tarfile
+import tempfile
+
+import aiohttp
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,6 +32,12 @@ _LOGGER = logging.getLogger(__name__)
 DOMAIN = "ir_remote_manager"
 SENSOR_OFF = "__off__"  # значение option: датчик отключён
 CODES_SUBDIR = "ir_codes"
+BUNDLE_NAME = "ir_codes_bundle.tar.gz"  # встроенный архив каталога кодов
+SERVICE_UPDATE_CATALOG = "update_catalog"
+CATALOG_UPDATE_URL = (
+    "https://github.com/Roboct424/ha-ir-remote-manager/releases/latest/download/"
+    + BUNDLE_NAME
+)
 CODE_TYPES = ("climate", "fan", "light", "media_player")
 PLATFORMS = [
     Platform.CLIMATE,
@@ -44,8 +59,41 @@ def codes_dir(hass: HomeAssistant) -> str:
     return hass.config.path(CODES_SUBDIR)
 
 
+def ensure_codes(hass: HomeAssistant) -> bool:
+    """Распаковать встроенный каталог кодов в /config/ir_codes, если его ещё нет.
+
+    Не трогает уже существующий каталог пользователя (свои/обновлённые коды).
+    """
+    base = codes_dir(hass)
+    if os.path.isfile(os.path.join(base, "index.json")):
+        return True
+    # если коды уже есть (без индекса) — не перезаписываем, индекс соберёт load_catalog
+    for ctype in CODE_TYPES:
+        d = os.path.join(base, ctype)
+        if os.path.isdir(d) and any(fn.endswith(".json") for fn in os.listdir(d)):
+            return True
+    bundle = os.path.join(os.path.dirname(__file__), BUNDLE_NAME)
+    if not os.path.isfile(bundle):
+        _LOGGER.warning(
+            "IR: каталог %s отсутствует, а встроенный архив %s не найден",
+            base,
+            BUNDLE_NAME,
+        )
+        return False
+    try:
+        with tarfile.open(bundle, "r:gz") as archive:
+            archive.extractall(hass.config.config_dir, filter="data")
+        _LOGGER.info("IR: каталог кодов распакован из %s в %s", BUNDLE_NAME, base)
+        return True
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.error("IR: не удалось распаковать %s: %s", BUNDLE_NAME, err)
+        return False
+
+
 def load_code(hass: HomeAssistant, ctype: str, code_id: str):
     path = os.path.join(codes_dir(hass), ctype, f"{code_id}.json")
+    if not os.path.isfile(path):
+        ensure_codes(hass)
     if not os.path.isfile(path):
         return None
     try:
@@ -56,22 +104,8 @@ def load_code(hass: HomeAssistant, ctype: str, code_id: str):
         return None
 
 
-def load_catalog(hass: HomeAssistant) -> dict:
-    """Лёгкий индекс каталога (id/производитель/модели), без чтения 70+ МБ команд.
-
-    Читает ir_codes/index.json; если его нет — сканирует папки и сохраняет индекс.
-    """
-    base = codes_dir(hass)
-    index_path = os.path.join(base, "index.json")
-    if os.path.isfile(index_path):
-        try:
-            with open(index_path, encoding="utf-8") as fh:
-                data = json.load(fh)
-            if isinstance(data, dict) and all(t in data for t in CODE_TYPES):
-                return {t: list(data.get(t) or []) for t in CODE_TYPES}
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("IR: не удалось прочитать index.json: %s", err)
-
+def _build_index(base: str) -> dict:
+    """Просканировать ir_codes и записать index.json; вернуть каталог."""
     cat: dict[str, list] = {t: [] for t in CODE_TYPES}
     for ctype in CODE_TYPES:
         d = os.path.join(base, ctype)
@@ -93,11 +127,124 @@ def load_catalog(hass: HomeAssistant) -> dict:
                 }
             )
     try:
-        with open(index_path, "w", encoding="utf-8") as fh:
+        with open(os.path.join(base, "index.json"), "w", encoding="utf-8") as fh:
             json.dump(cat, fh, ensure_ascii=False)
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("IR: не удалось сохранить index.json: %s", err)
     return cat
+
+
+def load_catalog(hass: HomeAssistant) -> dict:
+    """Лёгкий индекс каталога (id/производитель/модели), без чтения 70+ МБ команд.
+
+    Читает ir_codes/index.json; если его нет — сканирует папки и сохраняет индекс.
+    При отсутствии каталога распаковывает встроенный архив кодов.
+    """
+    ensure_codes(hass)
+    base = codes_dir(hass)
+    index_path = os.path.join(base, "index.json")
+    if os.path.isfile(index_path):
+        try:
+            with open(index_path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict) and all(t in data for t in CODE_TYPES):
+                return {t: list(data.get(t) or []) for t in CODE_TYPES}
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("IR: не удалось прочитать index.json: %s", err)
+    return _build_index(base)
+
+
+def _apply_catalog_archive(hass: HomeAssistant, data: bytes) -> dict:
+    """Распаковать tar.gz с каталогом в /config/ir_codes (слиянием) и пересобрать индекс.
+
+    В архиве ожидается папка ir_codes/<type>/<id>.json либо сразу <type>/<id>.json.
+    Файлы с чужими/небезопасными путями игнорируются.
+    """
+    base = codes_dir(hass)
+    with tempfile.TemporaryDirectory(prefix="irm_catalog_") as tmp:
+        arc_path = os.path.join(tmp, "catalog.tar.gz")
+        with open(arc_path, "wb") as fh:
+            fh.write(data)
+        extract_dir = os.path.join(tmp, "unpacked")
+        os.makedirs(extract_dir, exist_ok=True)
+        count = 0
+        with tarfile.open(arc_path, "r:gz") as archive:
+            for member in archive.getmembers():
+                if not member.isfile():
+                    continue
+                name = member.name.replace("\\", "/").lstrip("./")
+                if name.startswith("/"):
+                    continue
+                parts = [p for p in name.split("/") if p]
+                if not parts or any(p == ".." for p in parts):
+                    continue
+                if parts[0] == CODES_SUBDIR:
+                    parts = parts[1:]
+                if len(parts) < 2 or parts[0] not in CODE_TYPES:
+                    continue
+                if not parts[-1].endswith(".json") or len(parts) != 2:
+                    continue
+                dest_dir = os.path.join(extract_dir, parts[0])
+                os.makedirs(dest_dir, exist_ok=True)
+                src = archive.extractfile(member)
+                if src is None:
+                    continue
+                with src, open(os.path.join(dest_dir, parts[1]), "wb") as out:
+                    shutil.copyfileobj(src, out)
+                count += 1
+        if count == 0:
+            raise ValueError(
+                "в архиве не найдено файлов кодов (<type>/<id>.json или ir_codes/<type>/<id>.json)"
+            )
+        os.makedirs(base, exist_ok=True)
+        for ctype in CODE_TYPES:
+            srcd = os.path.join(extract_dir, ctype)
+            if not os.path.isdir(srcd):
+                continue
+            dstd = os.path.join(base, ctype)
+            os.makedirs(dstd, exist_ok=True)
+            for fn in os.listdir(srcd):
+                if fn.endswith(".json"):
+                    shutil.copy2(os.path.join(srcd, fn), os.path.join(dstd, fn))
+    cat = _build_index(base)
+    cache = hass.data.get(DOMAIN)
+    if isinstance(cache, dict):
+        cache.pop("_catalog", None)  # сбросить кэш каталога в памяти
+    return {"files": count, "counts": {t: len(v) for t, v in cat.items()}}
+
+
+async def async_update_catalog(hass: HomeAssistant, url: str | None = None) -> dict:
+    """Скачать tar.gz с каталогом (по умолчанию — последний релиз на GitHub) и применить."""
+    url = (url or CATALOG_UPDATE_URL).strip()
+    session = async_get_clientsession(hass)
+    async with session.get(url, timeout=aiohttp.ClientTimeout(total=180)) as resp:
+        resp.raise_for_status()
+        data = await resp.read()
+        final_url = str(resp.url)
+    result = await hass.async_add_executor_job(_apply_catalog_archive, hass, data)
+    result["source"] = final_url
+    return result
+
+
+def register_services(hass: HomeAssistant) -> None:
+    """Зарегистрировать сервис ir_remote_manager.update_catalog (идемпотентно)."""
+    if hass.services.has_service(DOMAIN, SERVICE_UPDATE_CATALOG):
+        return
+
+    async def _handle_update_catalog(call: ServiceCall) -> None:
+        try:
+            result = await async_update_catalog(hass, call.data.get("url"))
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.error("IR: не удалось обновить каталог кодов: %s", err)
+            raise HomeAssistantError(f"Не удалось обновить каталог кодов: {err}") from err
+        _LOGGER.info(
+            "IR: каталог кодов обновлён из %s: файлов %s, %s",
+            result.get("source"),
+            result.get("files"),
+            result.get("counts"),
+        )
+
+    hass.services.async_register(DOMAIN, SERVICE_UPDATE_CATALOG, _handle_update_catalog)
 
 
 def find_blasters(hass: HomeAssistant) -> dict[str, str]:
@@ -178,6 +325,7 @@ def list_areas(hass: HomeAssistant) -> dict[str, str]:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    register_services(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

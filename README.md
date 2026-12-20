@@ -6,8 +6,23 @@
 
 1. HACS → Integrations → ⋮ → Custom repositories → URL репозитория, категория **Integration**.
 2. Установить **IR Remote Manager** и перезапустить Home Assistant.
-3. Каталог кодов `/config/ir_codes` в репозиторий не входит (71 МБ) — его нужно собрать
-   скриптом `tools/convert_codes.py` из репозитория SmartIR (коды + `index.json`).
+3. Каталог кодов идёт в комплекте: сжатый архив `ir_codes_bundle.tar.gz` (≈8 МБ) лежит внутри
+   интеграции и автоматически распаковывается в `/config/ir_codes` при первом запуске
+   (мастер добавления устройства или загрузка существующей записи). Уже существующий каталог
+   пользователя не перезаписывается.
+4. Для работы нужны настроенные MQTT и Zigbee2MQTT с ИК-бластером (ZG-IR01 и аналоги с
+   сущностью `text.<ieee>_ir_code_to_send`).
+
+Пересобрать каталог из базы SmartIR: `python3 tools/convert_codes.py <путь к SmartIR/codes> /config/ir_codes`
+(скрипт создаёт коды, запись Centek и `index.json`).
+
+## Обновление каталога без перезапуска
+
+Сервис **`ir_remote_manager.update_catalog`** (Разработчик → Действия / Developer Tools → Actions)
+скачивает `tar.gz` с каталогом и обновляет `/config/ir_codes` (слиянием) + пересобирает `index.json`,
+сбрасывает кэш каталога в памяти — новые модели сразу видны в мастере.
+По умолчанию берётся `releases/latest/download/ir_codes_bundle.tar.gz` из репозитория;
+свой архив можно передать в поле `url` (структура `ir_codes/<type>/<id>.json` или `<type>/<id>.json`).
 
 ## Как работает
 

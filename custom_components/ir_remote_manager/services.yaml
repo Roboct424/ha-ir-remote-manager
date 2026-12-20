@@ -1,0 +1,11 @@
+update_catalog:
+  name: Обновить каталог ИК-кодов
+  description: Скачивает tar.gz с каталогом кодов и обновляет /config/ir_codes без перезапуска Home Assistant.
+  fields:
+    url:
+      name: URL архива
+      description: Необязательно. Ссылка на tar.gz с каталогом (по умолчанию — последний релиз IR Remote Manager на GitHub).
+      required: false
+      selector:
+        text:
+          type: url
