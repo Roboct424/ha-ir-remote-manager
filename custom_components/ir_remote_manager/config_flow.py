@@ -7,7 +7,7 @@ import probatio
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 
-from . import DOMAIN, find_blasters, list_areas, load_catalog, load_code
+from . import DOMAIN, blaster_area_id, find_blasters, load_catalog, load_code
 
 TYPE_TITLES = {
     "climate": "Кондиционер (термостат)",
@@ -46,7 +46,6 @@ class IRRemoteManagerConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         ctype = self._code_type or "climate"
         blasters = find_blasters(self.hass)
-        areas = list_areas(self.hass)
         catalog = await self.hass.async_add_executor_job(load_catalog, self.hass)
         codes = {
             c["id"]: f'{c["manufacturer"]} — {", ".join((c["models"] or [])[:2])} ({c["id"]})'
@@ -75,7 +74,8 @@ class IRRemoteManagerConfigFlow(ConfigFlow, domain=DOMAIN):
                         "code_type": ctype,
                         "code_id": code_id,
                         "name": name,
-                        "area_id": user_input.get("area_id") or None,
+                        # комната назначается автоматически по комнате бластера
+                        "area_id": blaster_area_id(self.hass, user_input["blaster"]),
                     },
                 )
 
@@ -84,7 +84,6 @@ class IRRemoteManagerConfigFlow(ConfigFlow, domain=DOMAIN):
                 probatio.Required("blaster"): probatio.In(blasters),
                 probatio.Required("code_id"): probatio.In(codes),
                 probatio.Optional("name", default=""): str,
-                probatio.Optional("area_id", default=""): probatio.In(areas),
             }
         )
         return self.async_show_form(

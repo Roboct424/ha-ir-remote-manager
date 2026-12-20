@@ -29,8 +29,10 @@ HA_TO_MODE = {v: k for k, v in MODE_TO_HA.items()}
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
+    if entry.data.get("code_type", "climate") != "climate":
+        return
     code = await hass.async_add_executor_job(
-        load_code, hass, entry.data.get("code_type", "climate"), entry.data["code_id"]
+        load_code, hass, "climate", entry.data["code_id"]
     )
     if code is None:
         _LOGGER.error("IR: код %s не найден", entry.data.get("code_id"))

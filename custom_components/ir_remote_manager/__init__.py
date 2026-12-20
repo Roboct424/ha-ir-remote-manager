@@ -88,9 +88,21 @@ def find_blasters(hass: HomeAssistant) -> dict[str, str]:
                     area = area_reg.async_get_area(dev.area_id)
                     if area is not None:
                         area_name = area.name
-                label = f"{name} — {area_name}" if area_name else name
+                label = f"{name} — {area_name} ({ieee})" if area_name else f"{name} ({ieee})"
         out[ieee] = label
     return out
+
+
+def blaster_area_id(hass: HomeAssistant, ieee: str) -> str | None:
+    """area_id бластера (из его устройства в Z2M) или None."""
+    ent_reg = er.async_get(hass)
+    dev_reg = dr.async_get(hass)
+    ent = ent_reg.async_get(f"text.{ieee}_ir_code_to_send")
+    if ent is not None and ent.device_id:
+        dev = dev_reg.async_get(ent.device_id)
+        if dev is not None:
+            return dev.area_id
+    return None
 
 
 def list_areas(hass: HomeAssistant) -> dict[str, str]:
