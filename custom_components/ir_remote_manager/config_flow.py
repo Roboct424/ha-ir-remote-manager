@@ -18,7 +18,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 
-from . import DOMAIN, blaster_area_id, find_blasters, load_catalog, load_code
+from . import DOMAIN, SENSOR_OFF, blaster_area_id, find_blasters, load_catalog, load_code
 from .helpers import blaster_sensors
 
 TYPE_TITLES = {
@@ -42,7 +42,10 @@ def _sensor_choices(hass, state, device_class: str, auto_entity: str | None) -> 
         auto_label = f"Авто — датчик бластера ({auto_entity})"
     else:
         auto_label = "Авто — у бластера нет такого датчика"
-    out = [SelectOptionDict(value="", label=auto_label)]
+    out = [
+        SelectOptionDict(value="", label=auto_label),
+        SelectOptionDict(value=SENSOR_OFF, label="Отключено"),
+    ]
     for st in hass.states.async_all("sensor"):
         if st.attributes.get("device_class") != device_class:
             continue
@@ -66,10 +69,11 @@ class IROptionsFlow(OptionsFlowWithReload):
             return self.async_abort(reason="not_climate")
         if user_input is not None:
             data: dict[str, Any] = {}
-            if user_input.get("temperature_sensor"):
-                data["temperature_sensor"] = user_input["temperature_sensor"]
-            if user_input.get("humidity_sensor"):
-                data["humidity_sensor"] = user_input["humidity_sensor"]
+            for key in ("temperature_sensor", "humidity_sensor"):
+                val = user_input.get(key) or ""
+                if val:
+                    # entity_id или SENSOR_OFF; пусто = авто по бластеру
+                    data[key] = val
             return self.async_create_entry(data=data)
 
         blaster = entry.data.get("blaster", "")

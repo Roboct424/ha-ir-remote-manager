@@ -21,6 +21,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "ir_remote_manager"
+SENSOR_OFF = "__off__"  # значение option: датчик отключён
 CODES_SUBDIR = "ir_codes"
 CODE_TYPES = ("climate", "fan", "light", "media_player")
 PLATFORMS = [

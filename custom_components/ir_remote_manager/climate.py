@@ -15,7 +15,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import slugify
 
-from . import DOMAIN, device_info, entry_area_id, load_code
+from . import DOMAIN, SENSOR_OFF, device_info, entry_area_id, load_code
 from .helpers import assign_area, blaster_sensors, send_ir
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,10 +72,15 @@ class IRClimate(ClimateEntity, RestoreEntity):
         self._attr_target_temperature = 24.0
         self._attr_fan_mode = fans[0] if fans else None
         self._blaster = data.get("blaster", "")
-        # Датчики из настроек записи («Настроить»); пусто = авто по бластеру
+        # Датчики из настроек записи («Настроить»):
+        #   пусто = авто по бластеру; SENSOR_OFF = отключено; иначе entity_id
         options = dict(entry.options or {})
-        self._temp_sensor = options.get("temperature_sensor") or None
-        self._hum_sensor = options.get("humidity_sensor") or None
+        raw_temp = options.get("temperature_sensor") or ""
+        raw_hum = options.get("humidity_sensor") or ""
+        self._temp_off = raw_temp == SENSOR_OFF
+        self._hum_off = raw_hum == SENSOR_OFF
+        self._temp_sensor = None if (self._temp_off or not raw_temp) else raw_temp
+        self._hum_sensor = None if (self._hum_off or not raw_hum) else raw_hum
 
     def _sensor_value(self, entity_id: str | None):
         if not entity_id:
@@ -103,11 +108,11 @@ class IRClimate(ClimateEntity, RestoreEntity):
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         assign_area(self.hass, self.entity_id, entry_area_id(self.hass, self._entry))
-        if self._blaster and not (self._temp_sensor and self._hum_sensor):
+        if self._blaster and (not self._temp_off or not self._hum_off):
             auto_temp, auto_hum = blaster_sensors(self.hass, self._blaster)
-            if not self._temp_sensor:
+            if not self._temp_off and not self._temp_sensor:
                 self._temp_sensor = auto_temp
-            if not self._hum_sensor:
+            if not self._hum_off and not self._hum_sensor:
                 self._hum_sensor = auto_hum
         tracked = [x for x in (self._temp_sensor, self._hum_sensor) if x]
         if tracked:

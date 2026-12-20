@@ -30,7 +30,7 @@
     "step": {
       "init": {
         "title": "IR Remote Manager — sensors",
-        "description": "Sensors for the air conditioner current temperature and humidity. “Auto” uses the IR blaster's own sensors (if present).",
+        "description": "Sensors for the air conditioner current temperature and humidity. “Auto” uses the IR blaster's own sensors (if present). “Disabled” — do not use a sensor.",
         "data": {
           "temperature_sensor": "Temperature sensor",
           "humidity_sensor": "Humidity sensor"

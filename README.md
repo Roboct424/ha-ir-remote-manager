@@ -1,6 +1,13 @@
 ﻿# HA IR Remote Manager
 
-Локальный проект: виртуальные ИК-устройства для Home Assistant (Zigbee IR-бластеры ZG-IR01 / Zigbee2MQTT).
+Виртуальные ИК-устройства для Home Assistant (Zigbee IR-бластеры ZG-IR01 / Zigbee2MQTT).
+
+## Установка через HACS (custom repository)
+
+1. HACS → Integrations → ⋮ → Custom repositories → URL репозитория, категория **Integration**.
+2. Установить **IR Remote Manager** и перезапустить Home Assistant.
+3. Каталог кодов `/config/ir_codes` в репозиторий не входит (71 МБ) — его нужно собрать
+   скриптом `tools/convert_codes.py` из репозитория SmartIR (коды + `index.json`).
 
 ## Как работает
 
