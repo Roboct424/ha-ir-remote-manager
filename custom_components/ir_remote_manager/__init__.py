@@ -105,6 +105,16 @@ def blaster_area_id(hass: HomeAssistant, ieee: str) -> str | None:
     return None
 
 
+def entry_area_id(hass: HomeAssistant, entry) -> str | None:
+    """Комната устройства = текущая комната бластера (запасной вариант — из записи)."""
+    blaster = entry.data.get("blaster")
+    if blaster:
+        area_id = blaster_area_id(hass, blaster)
+        if area_id:
+            return area_id
+    return entry.data.get("area_id")
+
+
 def list_areas(hass: HomeAssistant) -> dict[str, str]:
     """{area_id: name} + пустой пункт 'без комнаты'."""
     area_reg = ar.async_get(hass)

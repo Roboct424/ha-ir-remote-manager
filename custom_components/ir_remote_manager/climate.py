@@ -12,7 +12,7 @@ from homeassistant.components.climate import (
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from . import DOMAIN, load_code
+from . import DOMAIN, entry_area_id, load_code
 from .helpers import assign_area, send_ir
 
 _LOGGER = logging.getLogger(__name__)
@@ -68,7 +68,7 @@ class IRClimate(ClimateEntity, RestoreEntity):
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
-        assign_area(self.hass, self.entity_id, self._entry.data.get("area_id"))
+        assign_area(self.hass, self.entity_id, entry_area_id(self.hass, self._entry))
         last = await self.async_get_last_state()
         if last is None:
             return
