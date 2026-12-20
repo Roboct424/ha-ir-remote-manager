@@ -10,12 +10,14 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def send_ir(hass, blaster: str, payload):
-    """Опубликовать ИК-код в zigbee2mqtt/<ieee>/set."""
+    """Опубликовать ИК-код (строку или список строк) в zigbee2mqtt/<ieee>/set."""
     if not payload:
         _LOGGER.warning("IR: пустая команда для бластера %s", blaster)
         return
     topic = f"zigbee2mqtt/{blaster}/set"
-    hass.async_create_task(mqtt.async_publish(hass, topic, payload))
+    for item in payload if isinstance(payload, list) else [payload]:
+        if item:
+            hass.async_create_task(mqtt.async_publish(hass, topic, item))
 
 
 def assign_area(hass, entity_id: str | None, area_id: str | None) -> None:

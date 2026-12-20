@@ -1,7 +1,7 @@
 {
   "domain": "ir_remote_manager",
   "name": "IR Remote Manager",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "documentation": "https://local",
   "dependencies": ["mqtt"],
   "codeowners": [],

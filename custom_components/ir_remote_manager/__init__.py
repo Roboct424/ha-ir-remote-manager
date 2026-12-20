@@ -42,8 +42,22 @@ def load_code(hass: HomeAssistant, ctype: str, code_id: str):
 
 
 def load_catalog(hass: HomeAssistant) -> dict:
-    cat: dict[str, list] = {t: [] for t in CODE_TYPES}
+    """Лёгкий индекс каталога (id/производитель/модели), без чтения 70+ МБ команд.
+
+    Читает ir_codes/index.json; если его нет — сканирует папки и сохраняет индекс.
+    """
     base = codes_dir(hass)
+    index_path = os.path.join(base, "index.json")
+    if os.path.isfile(index_path):
+        try:
+            with open(index_path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict) and all(t in data for t in CODE_TYPES):
+                return {t: list(data.get(t) or []) for t in CODE_TYPES}
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("IR: не удалось прочитать index.json: %s", err)
+
+    cat: dict[str, list] = {t: [] for t in CODE_TYPES}
     for ctype in CODE_TYPES:
         d = os.path.join(base, ctype)
         if not os.path.isdir(d):
@@ -63,6 +77,11 @@ def load_catalog(hass: HomeAssistant) -> dict:
                     "models": data.get("supportedModels", []),
                 }
             )
+    try:
+        with open(index_path, "w", encoding="utf-8") as fh:
+            json.dump(cat, fh, ensure_ascii=False)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("IR: не удалось сохранить index.json: %s", err)
     return cat
 
 

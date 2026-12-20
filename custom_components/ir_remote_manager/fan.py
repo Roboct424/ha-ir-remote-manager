@@ -1,4 +1,9 @@
-"""ИК-вентиляторы: fan-сущности поверх ИК-бластеров ZG-IR01."""
+"""ИК-вентиляторы: fan-сущности поверх ИК-бластеров ZG-IR01.
+
+Структура кодов SmartIR: скорости — в commands["default"][speed],
+направление — в commands["forward"/"reverse"][speed], вкл/выкл — commands["off"],
+осцилляция (если есть) — commands["oscillate"].
+"""
 from __future__ import annotations
 
 import logging
@@ -41,12 +46,17 @@ class IRFan(FanEntity, RestoreEntity):
         self._attr_unique_id = f"ir_remote_manager_{entry.entry_id}"
         self._speeds = list(code.get("speed") or [])
         cmds = code.get("commands") or {}
-        self._has_direction = DIRECTION_FORWARD in cmds and DIRECTION_REVERSE in cmds
+        self._has_direction = isinstance(cmds.get(DIRECTION_FORWARD), dict) and isinstance(
+            cmds.get(DIRECTION_REVERSE), dict
+        )
+        self._oscillating = False if "oscillate" in cmds else None
         feats = FanEntityFeature.TURN_ON | FanEntityFeature.TURN_OFF
         if self._speeds:
             feats |= FanEntityFeature.SET_SPEED
         if self._has_direction:
             feats |= FanEntityFeature.DIRECTION
+        if self._oscillating is not None:
+            feats |= FanEntityFeature.OSCILLATE
         self._attr_supported_features = feats
         self._speed = "off"
         self._direction = DIRECTION_FORWARD if self._has_direction else None
@@ -71,6 +81,10 @@ class IRFan(FanEntity, RestoreEntity):
     def current_direction(self):
         return self._direction
 
+    @property
+    def oscillating(self):
+        return self._oscillating
+
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         assign_area(self.hass, self.entity_id, entry_area_id(self.hass, self._entry))
@@ -86,22 +100,24 @@ class IRFan(FanEntity, RestoreEntity):
                     )
                 except Exception:  # noqa: BLE001
                     self._speed = self._speeds[0]
+            if self._oscillating is not None:
+                self._oscillating = bool(last.attributes.get("oscillating"))
 
     def _payload(self):
         c = self._code.get("commands") or {}
         if self._speed == "off":
             return c.get("off")
+        if self._oscillating:
+            return c.get("oscillate")
         key = self._speed
-        if self._direction and isinstance(c.get(self._direction), dict):
-            p = c[self._direction].get(key)
-            if p:
-                return p
+        dirs = ([self._direction] if self._direction else []) + ["default", "forward", "reverse"]
+        for d in dirs:
+            bucket = c.get(d)
+            if isinstance(bucket, dict) and key in bucket:
+                return bucket[key]
         v = c.get(key)
-        if isinstance(v, str):
+        if isinstance(v, (str, list)):
             return v
-        for d in ("forward", "reverse"):
-            if isinstance(c.get(d), dict) and key in c[d]:
-                return c[d][key]
         return None
 
     def _send(self):
@@ -132,6 +148,14 @@ class IRFan(FanEntity, RestoreEntity):
 
     async def async_set_direction(self, direction: str) -> None:
         self._direction = direction
+        if self._speed != "off":
+            self._send()
+        self.async_write_ha_state()
+
+    async def async_oscillate(self, oscillating: bool) -> None:
+        if self._oscillating is None:
+            return
+        self._oscillating = oscillating
         if self._speed != "off":
             self._send()
         self.async_write_ha_state()
