@@ -1,4 +1,4 @@
-﻿"""IR Remote Manager — виртуальные ИК-устройства (кондиционеры) поверх Zigbee IR-бластеров.
+﻿"""IR Remote Manager — виртуальные ИК-устройства поверх Zigbee IR-бластеров (ZG-IR01).
 
 Каталог кодов: /config/ir_codes/<type>/<id>.json (формат Centek:
 команды — строки '{"ir_code_to_send": "<base64>"}').
@@ -13,13 +13,16 @@ import os
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "ir_remote_manager"
 CODES_SUBDIR = "ir_codes"
-PLATFORMS = [Platform.CLIMATE]
-CODE_TYPES = ("climate", "media_player", "fan", "light")
+CODE_TYPES = ("climate", "fan", "light", "media_player")
+PLATFORMS = [Platform.CLIMATE, Platform.FAN, Platform.LIGHT, Platform.MEDIA_PLAYER]
 
 
 def codes_dir(hass: HomeAssistant) -> str:
@@ -64,13 +67,42 @@ def load_catalog(hass: HomeAssistant) -> dict:
 
 
 def find_blasters(hass: HomeAssistant) -> dict[str, str]:
-    """{ieee: ieee} для всех ZG-IR01 (text.*_ir_code_to_send)."""
+    """{ieee: 'Имя — Комната'} для всех ZG-IR01 (text.*_ir_code_to_send)."""
+    ent_reg = er.async_get(hass)
+    dev_reg = dr.async_get(hass)
+    area_reg = ar.async_get(hass)
     out: dict[str, str] = {}
     for st in hass.states.async_all("text"):
         eid = st.entity_id
-        if eid.endswith("_ir_code_to_send"):
-            ieee = eid.split(".")[1][: -len("_ir_code_to_send")]
-            out[ieee] = ieee
+        if not eid.endswith("_ir_code_to_send"):
+            continue
+        ieee = eid.split(".")[1][: -len("_ir_code_to_send")]
+        label = ieee
+        ent = ent_reg.async_get(eid)
+        if ent is not None and ent.device_id:
+            dev = dev_reg.async_get(ent.device_id)
+            if dev is not None:
+                name = dev.name_by_user or dev.name or ieee
+                area_name = ""
+                if dev.area_id:
+                    area = area_reg.async_get_area(dev.area_id)
+                    if area is not None:
+                        area_name = area.name
+                label = f"{name} — {area_name}" if area_name else name
+        out[ieee] = label
+    return out
+
+
+def list_areas(hass: HomeAssistant) -> dict[str, str]:
+    """{area_id: name} + пустой пункт 'без комнаты'."""
+    area_reg = ar.async_get(hass)
+    out: dict[str, str] = {"": "— без комнаты —"}
+    try:
+        for area in area_reg.async_list_areas():
+            out[area.id] = area.name
+    except Exception:  # noqa: BLE001
+        for area_id, area in area_reg.areas.items():
+            out[area_id] = area.name
     return out
 
 

@@ -2,18 +2,26 @@
   "config": {
     "step": {
       "user": {
-        "title": "IR Remote Manager — air conditioner",
-        "description": "Choose an IR blaster, an air conditioner model from the catalog and set a name.",
+        "title": "IR Remote Manager — device type",
+        "description": "What kind of virtual IR device are we creating?",
+        "data": {
+          "code_type": "Device type"
+        }
+      },
+      "device": {
+        "title": "IR Remote Manager — device",
+        "description": "Blaster: choose an IR remote (name — area). Model — from the code catalog. Area — where to put the created entity. For Centek choose AUX (code 1961).",
         "data": {
           "blaster": "IR blaster",
-          "code_id": "Air conditioner model",
-          "name": "Name (optional)"
+          "code_id": "Device model",
+          "name": "Name (optional)",
+          "area_id": "Area"
         }
       }
     },
     "abort": {
       "no_blasters": "No ZG-IR01 IR blasters found (Zigbee2MQTT)",
-      "no_codes": "Code catalog is empty (/config/ir_codes/climate)"
+      "no_codes": "Code catalog is empty for this type (/config/ir_codes)"
     },
     "error": {
       "not_found": "Code not found"
